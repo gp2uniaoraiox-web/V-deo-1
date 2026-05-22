@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>EditorCut Pro - Ultra v2</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <style>
+        * { user-select: none; box-sizing: border-box; }
+        :root {
+            --track-h: 56px;
+            --label-w: 90px;
+            --accent: #3b82f6;
+        }
+       .track-label {
+            width: var(--label-w); flex-shrink: 0; background: #0f172a;
+            border-right: 1px solid #1e293b; display: flex; align-items: center;
+            justify-content: center; font-size: 10px; color: #64748b; font-weight: 700;
+            text-transform: uppercase; letter-spacing:.5px;
+        }
+       .track-row { display: flex; height: var(--track-h); border-bottom: 1px solid #0f172a; position: relative; }
+       .track-data { background: repeating-linear-gradient(90deg, #0f172a, #0f172a 79px, #1e293b 80px); }
+       .timeline-clip {
+            position: absolute; height: calc(var(--track-h) - 12px); top: 6px; border-radius: 6px;
+            overflow: hidden; white-space: nowrap; color: white; font-size: 10px;
+            display: flex; align-items: center; padding-left: 8px; cursor: grab;
+            border-left: 3px solid rgba(255,255,255,0.3); box-shadow: 0 2px 8px rgba(0,0,0,.4);
+            transition: outline 0.1s;
+        }
+       .timeline-clip:active { cursor: grabbing; }
+       .timeline-clip:hover { filter: brightness(1.1); }
+       .clip-video { background: linear-gradient(90deg, #2563eb, #1e40af); }
+       .clip-image { background: linear-gradient(90deg, #7c3aed, #5b21b6); }
+       .clip-audio { background: linear-gradient(90deg, #059669, #065f46); }
+       .clip-text { background: linear-gradient(90deg, #ea580c, #9a3412); }
+       .timeline-clip.selected { outline: 2px solid #facc15; z-index: 50; }
+       .clip-handle {
+            position: absolute; width: 8px; height: 100%; top: 0; background: rgba(255,255,255,.3);
+            cursor: ew-resize; z-index: 60; display: flex; align-items: center; justify-content: center;
+        }
+       .clip-handle:hover { background: rgba(255,255,255,.6); }
+       .clip-handle.left { left: 0; border-radius: 6px 0 0 6px; }
+       .clip-handle.right { right: 0; border-radius: 0 6px 6px 0; }
+       .clip-handle::after { content: '⋮'; color: rgba(255,255,255,0.7); font-size: 10px; }
+       .playhead {
+            position: absolute; width: 2px; height: 100%; background-color: #facc15;
+            top: 0; left: var(--label-w); z-index: 100; pointer-events: none; box-shadow: 0 0 12px #facc15;
+        }
+       .playhead::before {
+            content: ''; position: absolute; top: -6px; left: -6px;
+            border-left: 7px solid transparent; border-right: 7px solid transparent;
+            border-top: 8px solid #facc15;
+        }
+       .time-ruler {
+            height: 24px; background: #0f172a; border-bottom: 1px solid #1e293b;
+            position: sticky; top: 0; z-index: 90; margin-left: var(--label-w);
+        }
+       .ruler-mark {
+            position: absolute; top: 0; width: 1px; height: 100%; background: #334155;
+            font-size: 9px; color: #64748b; padding-left: 4px; transform: translateX(-50%);
+        }
+       .ruler-mark.major { background: #64748b; height: 100%; }
+       .ruler-mark.minor { height: 50%; top: 50%; }
+       .scrollbar-hide::-webkit-scrollbar { display: none; }
+       .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        canvas { background: #000; border-radius: 8px; }
+       .panel-tab.active { background: #1e293b; color: var(--accent); border: 1px solid var(--accent); }
+        input[type="range"] { accent-color: var(--accent); }
+       .tooltip { position: relative; }
+       .tooltip:hover::after {
+            content: attr(data-tip); position: absolute; bottom: 120%; left: 50%;
+            transform: translateX(-50%); background: #020617; color: #e2e8f0;
+            padding: 4px 8px; border-radius: 4px; font-size: 11px; white-space: nowrap;
+            z-index: 200; border: 1px solid #334155;
+        }
+        .loading { position: relative; }
+        .loading::after {
+            content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center;
+            border-radius: 6px;
+        }
+        .empty-state { color: #64748b; font-size: 11px; text-align: center; padding: 8px; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans flex flex-col h-screen overflow-hidden">
+
+    <header class="bg-slate-900 border-b border-slate-800 px-4 py-2 flex justify-between items-center z-10">
+        <div class="flex items-center gap-4">
+            <h1 class="text-lg font-bold tracking-tighter text-blue-500">EditorCut <span class="text-white">Pro</span></h1>
+            <span class="text-xs bg-slate-800 px-2 py-1 rounded text-slate-400">v2 Ultra</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <button id="autoEditBtn" class="tooltip bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-lg text-sm font-bold transition" data-tip="Cria um corte automático de 20s">
+                <i class="fa fa-magic mr-2"></i>Auto Edit 20s
+            </button>
+            <button id="exportBtn" class="tooltip bg-orange-600 hover:bg-orange-500 px-4 py-2 rounded-lg text-sm font-bold transition" data-tip="Exportar frame atual">
+                <i class="fa fa-download mr-2"></i>Exportar
+            </button>
+        </div>
+    </header>
+
+    <main class="flex flex-1 overflow-hidden">
+        <aside class="w-14 bg-slate-900 border-r border-slate-800 flex flex-col items-center py-4 gap-4">
+            <button class="tool-btn panel-tab active tooltip p-3 rounded-lg" data-tool="media" data-tip="Mídia"><i class="fa fa-folder-open text-lg"></i></button>
+            <button class="tool-btn panel-tab tooltip p-3 rounded-lg" data-tool="text" data-tip="Texto"><i class="fa fa-font text-lg"></i></button>
+            <button class="tool-btn panel-tab tooltip p-3 rounded-lg" data-tool="chroma" data-tip="Chroma Key"><i class="fa fa-magic text-lg"></i></button>
+            <button class="tool-btn panel-tab tooltip p-3 rounded-lg" data-tool="adjust" data-tip="Ajustes"><i class="fa fa-sliders text-lg"></i></button>
+            <button class="tool-btn panel-tab tooltip p-3 rounded-lg" data-tool="project" data-tip="Projeto"><i class="fa fa-save text-lg"></i></button>
+        </aside>
+
+        <section id="toolPanel" class="w-80 bg-slate-900 border-r border-slate-800 p-4 overflow-y-auto scrollbar-hide">
+            <div class="tool-content" id="media-content">
+                <h3 class="text-xs font-bold uppercase mb-3 text-slate-500">Importar Mídia</h3>
+                <label class="block w-full bg-blue-600 hover:bg-blue-500 text-center py-3 rounded-xl mb-4 cursor-pointer font-bold transition">
+                    <i class="fa fa-upload mr-2"></i>Carregar Arquivos
+                    <input type="file" id="fileInput" class="hidden" accept="video/mp4,video/x-msvideo,image/jpeg,image/png,audio/wav,audio/mpeg" multiple>
+                </label>
+                <div class="text-xs text-slate-500 mb-2">Biblioteca</div>
+                <div id="mediaLibrary" class="grid grid-cols-2 gap-2"></div>
+            </div>
+
+            <div class="tool-content hidden" id="chroma-content">
+                <h3 class="text-xs font-bold uppercase mb-3 text-emerald-500">Chroma Key</h3>
+                <div class="bg-slate-800 p-4 rounded-xl space-y-4">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs">Ativar Efeito</label>
+                        <input type="checkbox" id="chromaActive" class="w-5 h-5 accent-emerald-500">
+                    </div>
+                    <div>
+                        <label class="text-xs block mb-1">Cor da Chave</label>
+                        <div class="flex gap-2">
+                            <input type="color" id="chromaColor" value="#00ff00" class="w-full h-10 bg-transparent border-slate-700 rounded cursor-pointer">
+                            <button id="pickColorBtn" class="tooltip px-3 bg-slate-700 hover:bg-slate-600 rounded transition" data-tip="Conta-gotas"><i class="fa fa-eyedropper"></i></button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-xs block mb-1">Tolerância: <span id="tolVal">100</span></label>
+                        <input type="range" id="chromaTolerance" min="0" max="200" value="100" class="w-full">
+                    </div>
+                    <div>
+                        <label class="text-xs block mb-1">Suavizar Borda: <span id="featherVal">0</span></label>
+                        <input type="range" id="chromaFeather" min="0" max="50" value="0" class="w-full">
+                    </div>
+                </div>
+            </div>
+
+            <div class="tool-content hidden" id="text-content">
+                <h3 class="text-xs font-bold uppercase mb-3 text-slate-500">Texto</h3>
+                <input type="text" id="textInput" placeholder="Sua frase..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 mb-2 outline-none focus:border-blue-500 text-sm">
+                <div class="grid grid-cols-2 gap-2 mb-3">
+                    <input type="number" id="textSize" value="50" min="10" max="200" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs" placeholder="Tamanho">
+                    <input type="color" id="textColor" value="#ffffff" class="bg-slate-800 border border-slate-700 rounded h-8 cursor-pointer">
+                </div>
+                <select id="textAlign" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs mb-3">
+                    <option value="left">Esquerda</option>
+                    <option value="center" selected>Centro</option>
+                    <option value="right">Direita</option>
+                </select>
+                <button id="addTextBtn" class="w-full bg-blue-600 py-2 rounded-lg font-bold hover:bg-blue-500 transition">Adicionar na Timeline</button>
+            </div>
+
+            <div class="tool-content hidden" id="adjust-content">
+                <h3 class="text-xs font-bold uppercase mb-3 text-slate-500">Ajustes de Imagem</h3>
+                <div class="space-y-3 bg-slate-800 p-4 rounded-xl">
+                    <div><label class="text-xs">Brilho: <span id="brVal">0</span></label><input type="range" id="brightness" min="-100" max="100" value="0" class="w-full"></div>
+                    <div><label class="text-xs">Contraste: <span id="ctVal">0</span></label><input type="range" id="contrast" min="-100" max="100" value="0" class="w-full"></div>
+                    <div><label class="text-xs">Saturação: <span id="satVal">0</span></label><input type="range" id="saturation" min="-100" max="100" value="0" class="w-full"></div>
+                    <button id="resetAdjustBtn" class="w-full mt-2 bg-slate-700 hover:bg-slate-600 py-1.5 rounded text-xs transition">Resetar Ajustes</button>
+                </div>
+            </div>
+
+            <div class="tool-content hidden" id="project-content">
+                <h3 class="text-xs font-bold uppercase mb-3 text-slate-500">Projeto</h3>
+                <button id="saveProjectBtn" class="w-full bg-slate-700 hover:bg-slate-600 py-2 rounded-lg mb-2 text-sm transition"><i class="fa fa-save mr-2"></i>Salvar Projeto JSON</button>
+                <label class="block w-full bg-slate-700 hover:bg-slate-600 text-center py-2 rounded-lg text-sm cursor-pointer transition">
+                    <i class="fa fa-folder-open mr-2"></i>Carregar Projeto
+                    <input type="file" id="loadProjectInput" class="hidden" accept=".json">
+                </label>
+                <button id="newProjectBtn" class="w-full mt-2 bg-red-600/80 hover:bg-red-600 py-2 rounded-lg text-sm transition"><i class="fa fa-file-o mr-2"></i>Novo Projeto</button>
+            </div>
+        </section>
+
+        <section class="flex-1 bg-black flex flex-col items-center justify-center p-4">
+            <div class="relative w-full max-w-5xl aspect-video">
+                <canvas id="previewCanvas" width="1280" height="720" class="w-full h-full object-contain rounded-lg shadow-2xl"></canvas>
+                <div id="previewOverlay" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <span class="text-slate-500 text-sm bg-black/50 px-3 py-1 rounded hidden" id="noMediaMsg">Nenhuma mídia na timeline</span>
+                </div>
+            </div>
+            <div class="flex items-center gap-6 mt-4 bg-slate-900/90 px-8 py-3 rounded-full backdrop-blur border border-slate-800">
+                <button id="playBtn" class="tooltip text-2xl hover:text-blue-400 transition" data-tip="Space"><i class="fa fa-play"></i></button>
+                <button id="stopBtn" class="tooltip text-xl hover:text-blue-400 transition" data-tip="Parar"><i class="fa fa-stop"></i></button>
+                <span id="timeDisplay" class="font-mono text-sm w-32 text-center">00:00 / 00:00</span>
+                <div class="flex items-center gap-2">
+                    <i class="fa fa-search-minus text-xs text-slate-400"></i>
+                    <input type="range" id="zoomSlider" min="20" max="200" value="80" class="w-24 accent-blue-500">
+                    <i class="fa fa-search-plus text-xs text-slate-400"></i>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <section class="h-64 bg-slate-900 border-t border-slate-800 flex flex-col">
+        <div class="flex gap-2 p-2 bg-slate-800/50 border-b border-slate-800">
+            <button id="cutSplitBtn" class="tooltip text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded transition" data-tip="S - Dividir no playhead"><i class="fa fa-cut mr-1"></i>Dividir</button>
+            <button id="deleteClipBtn" class="tooltip text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded text-red-400 transition" data-tip="Delete - Excluir selecionado"><i class="fa fa-trash mr-1"></i>Excluir</button>
+            <button id="undoBtn" class="tooltip text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded transition" data-tip="Ctrl+Z - Desfazer"><i class="fa fa-undo mr-1"></i>Desfazer</button>
+            <div class="flex-1"></div>
+            <span class="text-xs text-slate-500 self-center flex items-center gap-2"><i class="fa fa-magnet"></i> Snap: 0.1s</span>
+        </div>
+        <div id="timelineContainer" class="relative flex-1 overflow-auto scrollbar-hide">
+            <div class="time-ruler" id="timeRuler"></div>
+            <div class="playhead" id="playhead"></div>
+            <div id="track-text" class="track-row"><div class="track-label">Texto</div><div class="track-data relative flex-1" data-track="text"></div></div>
+            <div id="track-video" class="track-row"><div class="track-label">Vídeo</div><div class="track-data relative flex-1" data-track="video"></div></div>
+            <div id="track-audio" class="track-row"><div class="track-label">Áudio</div><div class="track-data relative flex-1" data-track="audio"></div></div>
+        </div>
+    </section>
+
+    <script>
+        // ===== CONFIGURAÇÃO GLOBAL =====
+        const canvas = document.getElementById('previewCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const timelineContainer = document.getElementById('timelineContainer');
+        
+        // Estado da aplicação
+        let clips = [];
+        let mediaLibrary = [];
+        let currentTime = 0;
+        let isPlaying = false;
+        let selectedClipId = null;
+        let totalDuration = 30; // duração padrão em segundos
+        let pixelsPerSecond = 80;
+        let animationFrameId = null;
+        let lastRenderTime = 0;
+        
+        // Drag & Drop
+        let isDraggingClip = false;
+        let isResizingClip = false;
+        let dragData = null;
+        let resizeData = null;
+        
+        // Undo/Redo
+        let undoStack = [];
+        let redoStack = [];
+        const MAX_UNDO = 20;
+        
+        // Ajustes de imagem
+        const adjustments = { brightness: 0, contrast: 0, saturation: 0 };
+        
+        // Chroma Key
+        const chromaSettings = { active: false, color: '#00ff00', tolerance: 100, feather: 0 };
+        
+        // ===== INICIALIZAÇÃO =====
+        document.addEventListener('DOMContentLoaded', () => {
+            initEventListeners();
+            drawRuler();
+            updateTimelineWidth();
+            updateTimeDisplay();
+            render();
+        });
+        
+        // ===== EVENT LISTENERS =====
+        function initEventListeners() {
+            // Tool buttons
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.onclick = () => switchTool(btn.dataset.tool);
+            });
+            
+            // Play/Stop
+            document.getElementById('playBtn').onclick = togglePlay;
+            document.getElementById('stopBtn').onclick = stopPlayback;
+            
+            // Timeline controls
+            document.getElementById('zoomSlider').oninput = (e) => {
+                pixelsPerSecond = parseInt(e.target.value);
+                refreshTimeline();
+                drawRuler();
+            };
+            
+            // Timeline container click (seek)
+            document.getElementById('timelineContainer').addEventListener('click', (e) => {
+                if (e.target.closest('.timeline-clip') || e.target.closest('.clip-handle')) return;
+                seekToPosition(e);
+            });
+            
+            // Clip interactions
+            document.addEventListener('mousedown', handleClipMouseDown);
+            document.addEventListener('mousemove', handleClipMouseMove);
+            document.addEventListener('mouseup', handleClipMouseUp);
+            
+            // Timeline editing
+            document.getElementById('cutSplitBtn').onclick = splitClipAtPlayhead;
+            document.getElementById('deleteClipBtn').onclick = deleteSelectedClip;
+            document.getElementById('undoBtn').onclick = undo;
+            
+            // Auto edit & Export
+            document.getElementById('autoEditBtn').onclick = autoEdit20s;
+            document.getElementById('exportBtn').onclick = exportFrame;
+            
+            // File import
+            document.getElementById('fileInput').onchange = handleFileImport;
+            
+            // Text tool
+            document.getElementById('addTextBtn').onclick = addTextClip;
+            
+            // Adjustments
+            ['brightness', 'contrast', 'saturation'].forEach(id => {
+                const input = document.getElementById(id);
+                input.oninput = (e) => {
+                    adjustments[id] = parseInt(e.target.value);
+                    document.getElementById(id.substring(0,2) + 'Val').textContent = adjustments[id];
+                    render();
+                };
+            });
+            document.getElementById('resetAdjustBtn').onclick = resetAdjustments;
+            
+            // Chroma Key
+            document.getElementById('chromaActive').onchange = (e) => {
+                chromaSettings.active = e.target.checked;
+                render();
+            };
+            document.getElementById('chromaColor').oninput = (e) => {
+                chromaSettings.color = e.target.value;
+                render();
+            };
+            document.getElementById('chromaTolerance').oninput = (e) => {
+                chromaSettings.tolerance = parseInt(e.target.value);
+                document.getElementById('tolVal').textC
